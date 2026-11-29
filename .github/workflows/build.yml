@@ -1,0 +1,53 @@
+
+name: Build Android app
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'PhongThiNghiem_Android_GitHub-1.zip'
+      - '.github/workflows/build.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Unzip Android project
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip
+          unzip -q "PhongThiNghiem_Android_GitHub-1.zip" -d extracted
+
+      - name: Build APK and AAB
+        run: |
+          GRADLEW=$(find extracted -name gradlew -type f | head -n 1)
+          if [ -z "$GRADLEW" ]; then
+            echo "Khong tim thay gradlew trong ZIP"
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$GRADLEW")
+          cd "$PROJECT_DIR"
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug bundleRelease
+
+      - name: Collect build files
+        run: |
+          mkdir -p output
+          find extracted -name '*.apk' -exec cp {} output/ \;
+          find extracted -name '*.aab' -exec cp {} output/ \;
+
+      - name: Upload APK and AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-build
+          path: output/*
