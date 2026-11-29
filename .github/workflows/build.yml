@@ -1,10 +1,11 @@
+
 name: Build Android app
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'PhongThiNghiem_Android_GitHub*.zip'
+      - '**.zip'
       - '.github/workflows/build.yml'
 
 permissions:
@@ -13,91 +14,78 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
 
-      - name: Set up Java
-        uses: actions/setup-java@v5
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle (project has no gradlew)
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
 
       - name: Check and unzip project
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -type f -name 'PhongThiNghiem_Android_GitHub*.zip' -print -quit)
+          ZIP_FILE=$(find . -maxdepth 1 -type f -iname '*.zip' -print -quit)
+
           if [ -z "$ZIP_FILE" ]; then
-            echo "::error::Khong tim thay file PhongThiNghiem_Android_GitHub*.zip"
+            echo "::error::Khong tim thay file ZIP trong repository"
+            ls -la
             exit 1
           fi
-          echo "Dang giai nen: $ZIP_FILE"
+
+          echo "File ZIP: $ZIP_FILE"
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
 
       - name: Locate Android project
         id: project
         run: |
-          SETTINGS=$(find extracted -type f -name settings.gradle.kts -print -quit)
-          if [ -z "$SETTINGS" ]; then
-            echo "::error::Khong tim thay settings.gradle.kts trong ZIP"
-            exit 1
-          fi
-          PROJECT_DIR=$(dirname "$SETTINGS")
-          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "::error::Khong tim thay app/build.gradle.kts trong project"
-            exit 1
-          fi
-          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Android project: $PROJECT_DIR"
+          SETTINGS=$(find extracted -type f \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -print -quit)
 
-      - name: Restore release keystore (optional)
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && \
-             [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && \
-             [ -n "$ANDROID_KEY_ALIAS" ] && \
-             [ -n "$ANDROID_KEY_PASSWORD" ]; then
-            mkdir -p "$RUNNER_TEMP/android-signing"
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/android-signing/upload.jks"
-            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/android-signing/upload.jks" >> "$GITHUB_ENV"
-            echo "Release AAB will be signed."
-          else
-            echo "::warning::Chua co du 4 GitHub Secrets. AAB se chua ky; APK debug van cai thu duoc."
+          if [ -z "$SETTINGS" ]; then
+            echo "::error::Khong tim thay settings.gradle"
+            find extracted -maxdepth 4 -type f
+            exit 1
           fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS")
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+
+          echo "Android project: $PROJECT_DIR"
+          ls -la "$PROJECT_DIR"
 
       - name: Build APK and AAB
         working-directory: ${{ steps.project.outputs.dir }}
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          java -version
-          gradle --version
-          gradle --no-daemon --stacktrace assembleDebug bundleRelease
+          gradle --no-daemon --stacktrace \
+            assembleDebug bundleRelease
 
       - name: Collect APK and AAB
         if: success()
-        working-directory: ${{ steps.project.outputs.dir }}
         run: |
-          mkdir -p "$GITHUB_WORKSPACE/output"
-          find app/build/outputs -type f \( -name '*.apk' -o -name '*.aab' \) \
-            -exec cp {} "$GITHUB_WORKSPACE/output/" \;
-          ls -lh "$GITHUB_WORKSPACE/output"
+          mkdir -p output
+
+          find extracted -type f \
+            \( -name '*.apk' -o -name '*.aab' \) \
+            -exec cp {} output/ \;
+
+          echo "Build output:"
+          ls -lh output/
 
       - name: Upload APK and AAB
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: Android-build
-          path: output/*
+          path: output/
           if-no-files-found: error
+concurrency: 
