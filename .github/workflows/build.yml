@@ -1,5 +1,5 @@
 
-name: Build Android từ ZIP
+name: Build APK Android
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Java 17
@@ -25,27 +25,27 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
+      - name: Setup Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
 
-      - name: Extract Android ZIP
+      - name: Extract ZIP
         run: |
           ZIP=$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)
 
           if [ -z "$ZIP" ]; then
-            echo "::error::Khong tim thay ZIP"
+            echo "::error::Khong tim thay file ZIP"
             exit 1
           fi
 
-          mkdir -p source
-          unzip -q "$ZIP" -d source
+          mkdir extracted
+          unzip -q "$ZIP" -d extracted
 
       - name: Find Android project
         id: project
         run: |
-          FILE=$(find source -type f \
+          FILE=$(find extracted -type f \
             \( -name settings.gradle.kts -o -name settings.gradle \) \
             | head -n 1)
 
@@ -57,15 +57,14 @@ jobs:
           DIR=$(dirname "$FILE")
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
 
-      - name: Build Debug APK
+      - name: Build APK Debug
         working-directory: ${{ steps.project.outputs.dir }}
         run: |
-          gradle --no-daemon --stacktrace assembleDebug
+          gradle --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: PhongThiNghiem-APK
-          path: source/**/app/build/outputs/apk/debug/*.apk
+          path: extracted/**/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-concurrency: 
